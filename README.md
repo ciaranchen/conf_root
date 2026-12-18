@@ -44,13 +44,23 @@ class AppConfig(BaseModel):
 app_config = AppConfig()
 ```
 
-命令行可以使用 `--cover` 覆盖配置字段，格式为 `--cover 类名.字段名 值`。该参数优先于配置文件和类默认值，值会按字段类型解析：
+可将配置覆盖参数挂载到项目现有的 `argparse.ArgumentParser`，不会修改全局 `sys.argv`。解析参数后将 Namespace 传给配置装饰器；覆盖值优先于配置文件和类默认值，并按字段类型解析：
 
-```bash
-python app.py --cover AppConfig.database_host 123host
+```python
+import argparse
+from conf_root import ConfRoot
+
+parser = argparse.ArgumentParser()
+ConfRoot.add_cli_overrides(parser)
+args = parser.parse_args()
+
+@ConfRoot().config('config.yml', cli_args=args)
+class AppConfig:
+    database_host: str = 'localhost'
+    database_port: int = 5432
 ```
 
-嵌套配置可用点号继续指定字段，例如 `--cover AppConfig.database.host 123host`。
+命令行写法为 `--cover AppConfig.database_host 123host`。嵌套配置可用点号继续指定字段，例如 `--cover AppConfig.database.host 123host`。需要与其他解析逻辑共存时，使用 `parse_known_args()`，未识别的参数会保留给调用方处理。
 
 ### 参数解释
 

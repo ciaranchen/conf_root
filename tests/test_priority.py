@@ -1,7 +1,7 @@
 import os
 import unittest
 from dataclasses import dataclass
-from unittest.mock import patch
+import argparse
 
 from conf_root import ConfRoot
 
@@ -61,25 +61,35 @@ class TestPriority(unittest.TestCase):
         self.assertEqual(app_config2.value, 300)  # 参数值优先
 
     def test_command_line_override_has_highest_priority(self):
-        with patch('sys.argv', ['app.py', '--cover', 'AppConfig.database_host', '123host']):
-            @ConfRoot(agent_class=None).config
-            @dataclass
-            class AppConfig:
-                database_host: str = 'localhost'
-                database_port: int = 5432
+        parser = argparse.ArgumentParser()
+        parser.add_argument('--existing', default='kept')
+        ConfRoot.add_cli_overrides(parser)
+        args, unknown = parser.parse_known_args([
+            '--existing', 'custom', '--cover', 'AppConfig.database_host', '123host', '--other'
+        ])
 
-            app_config = AppConfig(database_host='file-host')
+        @ConfRoot(agent_class=None).config(cli_args=args)
+        @dataclass
+        class AppConfig:
+            database_host: str = 'localhost'
+            database_port: int = 5432
+
+        app_config = AppConfig(database_host='file-host')
 
         self.assertEqual(app_config.database_host, '123host')
         self.assertEqual(app_config.database_port, 5432)
+        self.assertEqual(args.existing, 'custom')
+        self.assertEqual(unknown, ['--other'])
 
     def test_command_line_override_uses_field_type(self):
-        with patch('sys.argv', ['app.py', '--cover', 'AppConfig.value', '300']):
-            @ConfRoot(agent_class=None).config
-            @dataclass
-            class AppConfig:
-                value: int = 42
+        parser = ConfRoot.add_cli_overrides(argparse.ArgumentParser())
+        args = parser.parse_args(['--cover', 'AppConfig.value', '300'])
 
-            app_config = AppConfig()
+        @ConfRoot(agent_class=None).config(cli_args=args)
+        @dataclass
+        class AppConfig:
+            value: int = 42
+
+        app_config = AppConfig()
 
         self.assertEqual(app_config.value, 300)

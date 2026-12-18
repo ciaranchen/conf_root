@@ -1,5 +1,4 @@
 from dataclasses import is_dataclass, MISSING, dataclass, fields as dataclass_fields
-import sys
 from typing import Optional, Type
 import logging
 
@@ -35,39 +34,10 @@ def dataclass_to_pydantic(cls: Type, conf_root_instance) -> Type[PydanticBaseMod
 def create_configuration_class(
     dynamic_model: Type[PydanticBaseModel],
     filename: str,
-    conf_root_instance
+    conf_root_instance,
+    cli_overrides=None,
 ) -> Type[PydanticBaseModel]:
     """创建配置类"""
-    def get_command_line_overrides(cls):
-        class_name = cls.__name__
-        overrides = {}
-        args = sys.argv[1:]
-        remaining = [sys.argv[0]]
-        covered = False
-        index = 0
-        while index < len(args):
-            if args[index] == '--cover':
-                if index + 2 >= len(args):
-                    raise ValueError('--cover requires a field path and a value')
-                path, value = args[index + 1:index + 3]
-                index += 3
-                target_class, separator, field_path = path.partition('.')
-                if separator and target_class in (cls.__name__, cls.__qualname__):
-                    covered = True
-                    target = overrides
-                    parts = field_path.split('.')
-                    for part in parts[:-1]:
-                        target = target.setdefault(part, {})
-                    target[parts[-1]] = value
-                else:
-                    remaining.extend(['--cover', path, value])
-            else:
-                remaining.append(args[index])
-                index += 1
-        if covered:
-            sys.argv[:] = remaining
-        return overrides
-
     class ConfigurationClass(dynamic_model):
         __CONF_ROOT__ = conf_root_instance
         __CONF_AGENT__ = None
@@ -77,7 +47,9 @@ def create_configuration_class(
         @classmethod
         def check_and_load(cls, param_data, handler):
             param_data = dict(param_data)
-            overrides = get_command_line_overrides(cls)
+            overrides = cli_overrides
+            if callable(overrides):
+                overrides = overrides()
             if cls.__CONF_AGENT__ and cls.__CONF_AGENT__.exist(cls):
                 file_data = cls.__CONF_AGENT__.load(cls)
                 if conf_root_instance.priority == 'file':
@@ -112,31 +84,52 @@ def setup_configuration_methods(config_class: Type[PydanticBaseModel], conf_root
 
 def create_config_decorator(conf_root_instance):
     """创建配置装饰器"""
+    def extract_cli_overrides(cli_args, config_name):
+        if cli_args is None:
+            return {}
+        values = vars(cli_args) if not isinstance(cli_args, dict) else cli_args
+        overrides = {}
+        for path, value in values.get('conf_root_overrides', []):
+            target_class, separator, field_path = path.partition('.')
+            if separator and target_class == config_name:
+                target = overrides
+                parts = field_path.split('.')
+                for part in parts[:-1]:
+                    target = target.setdefault(part, {})
+                target[parts[-1]] = value
+        return overrides
+
     def decorator(*args, **kwargs):
+        cli_args = kwargs.get('cli_args')
+        wrapper_kwargs = {key: value for key, value in kwargs.items() if key != 'cli_args'}
+
         def wrapper(cls, filename: Optional[str] = None):
             from functools import update_wrapper
-            
+
             dynamic_model = dataclass_to_pydantic(cls, conf_root_instance)
-            
+
             if filename is None:
                 filename = BasicAgent.class_name(cls)
             
-            config_class = create_configuration_class(dynamic_model, filename, conf_root_instance)
+            config_class = create_configuration_class(
+                dynamic_model, filename, conf_root_instance,
+                lambda: extract_cli_overrides(cli_args, cls.__name__),
+            )
             update_wrapper(config_class, cls, updated=[])
-            
+
             setup_configuration_methods(config_class, conf_root_instance, filename)
-            
+
             return config_class
 
         if len(args) == 1 and isinstance(args[0], type):
             # 无参数情况下，相当于直接用类的定义调用decorator.
             # @config
-            return wrapper(args[0], **kwargs)
+            return wrapper(args[0], **wrapper_kwargs)
         if len(args) >= 1:
             # 有args的情况下，取第一个args为 config 名称。
             # @config('config'）
-            return lambda cls: wrapper(cls, *args, **kwargs)
-        return lambda cls: wrapper(cls, **kwargs)
+            return lambda cls: wrapper(cls, *args, **wrapper_kwargs)
+        return lambda cls: wrapper(cls, **wrapper_kwargs)
 
     # 无args, 只有kwargs的情况下，直接给出decorator
     # @config() or @config(name='config')

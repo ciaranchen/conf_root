@@ -23,6 +23,16 @@ class ConfRoot:
         return create_config_decorator(self)(*args, **kwargs)
 
     @staticmethod
+    def add_cli_overrides(parser, option: str = '--cover'):
+        """向现有 ArgumentParser 添加配置覆盖参数。"""
+        parser.add_argument(
+            option, dest='conf_root_overrides', action='append', nargs=2,
+            metavar=('CONFIG.FIELD', 'VALUE'), default=[],
+            help='覆盖配置字段，例如 --cover AppConfig.database_host 123host',
+        )
+        return parser
+
+    @staticmethod
     def is_config_class(cls_or_instance):
         return is_config_class(cls_or_instance)
 
