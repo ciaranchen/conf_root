@@ -1,4 +1,5 @@
 from dataclasses import is_dataclass, MISSING, dataclass, fields as dataclass_fields
+import sys
 from typing import Optional, Type
 import logging
 
@@ -37,6 +38,36 @@ def create_configuration_class(
     conf_root_instance
 ) -> Type[PydanticBaseModel]:
     """创建配置类"""
+    def get_command_line_overrides(cls):
+        class_name = cls.__name__
+        overrides = {}
+        args = sys.argv[1:]
+        remaining = [sys.argv[0]]
+        covered = False
+        index = 0
+        while index < len(args):
+            if args[index] == '--cover':
+                if index + 2 >= len(args):
+                    raise ValueError('--cover requires a field path and a value')
+                path, value = args[index + 1:index + 3]
+                index += 3
+                target_class, separator, field_path = path.partition('.')
+                if separator and target_class in (cls.__name__, cls.__qualname__):
+                    covered = True
+                    target = overrides
+                    parts = field_path.split('.')
+                    for part in parts[:-1]:
+                        target = target.setdefault(part, {})
+                    target[parts[-1]] = value
+                else:
+                    remaining.extend(['--cover', path, value])
+            else:
+                remaining.append(args[index])
+                index += 1
+        if covered:
+            sys.argv[:] = remaining
+        return overrides
+
     class ConfigurationClass(dynamic_model):
         __CONF_ROOT__ = conf_root_instance
         __CONF_AGENT__ = None
@@ -45,14 +76,16 @@ def create_configuration_class(
         @model_validator(mode='wrap')
         @classmethod
         def check_and_load(cls, param_data, handler):
+            param_data = dict(param_data)
+            overrides = get_command_line_overrides(cls)
             if cls.__CONF_AGENT__ and cls.__CONF_AGENT__.exist(cls):
                 file_data = cls.__CONF_AGENT__.load(cls)
                 if conf_root_instance.priority == 'file':
                     param_data.update(file_data)
-                    return handler(param_data)
                 else:
                     file_data.update(param_data)
-                    return handler(file_data)
+                    param_data = file_data
+            param_data.update(overrides)
             obj = handler(param_data)
             if obj.__CONF_AGENT__:
                 obj.__CONF_AGENT__.save(obj)

@@ -1,6 +1,7 @@
 import os
 import unittest
 from dataclasses import dataclass
+from unittest.mock import patch
 
 from conf_root import ConfRoot
 
@@ -58,3 +59,27 @@ class TestPriority(unittest.TestCase):
         app_config2 = AppConfig(name='override', value=300)
         self.assertEqual(app_config2.name, 'override')  # 参数值优先
         self.assertEqual(app_config2.value, 300)  # 参数值优先
+
+    def test_command_line_override_has_highest_priority(self):
+        with patch('sys.argv', ['app.py', '--cover', 'AppConfig.database_host', '123host']):
+            @ConfRoot(agent_class=None).config
+            @dataclass
+            class AppConfig:
+                database_host: str = 'localhost'
+                database_port: int = 5432
+
+            app_config = AppConfig(database_host='file-host')
+
+        self.assertEqual(app_config.database_host, '123host')
+        self.assertEqual(app_config.database_port, 5432)
+
+    def test_command_line_override_uses_field_type(self):
+        with patch('sys.argv', ['app.py', '--cover', 'AppConfig.value', '300']):
+            @ConfRoot(agent_class=None).config
+            @dataclass
+            class AppConfig:
+                value: int = 42
+
+            app_config = AppConfig()
+
+        self.assertEqual(app_config.value, 300)

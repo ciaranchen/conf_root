@@ -44,6 +44,14 @@ class AppConfig(BaseModel):
 app_config = AppConfig()
 ```
 
+命令行可以使用 `--cover` 覆盖配置字段，格式为 `--cover 类名.字段名 值`。该参数优先于配置文件和类默认值，值会按字段类型解析：
+
+```bash
+python app.py --cover AppConfig.database_host 123host
+```
+
+嵌套配置可用点号继续指定字段，例如 `--cover AppConfig.database.host 123host`。
+
 ### 参数解释
 
 #### ConfRoot.__init__(agent_class: Optional[Type[BasicAgent]] = YamlAgent, priority: Literal['file', 'param'] = 'file')
