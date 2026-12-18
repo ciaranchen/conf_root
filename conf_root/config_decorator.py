@@ -3,7 +3,6 @@ from typing import Optional, Type
 import logging
 
 from pydantic import create_model, model_validator, Field as PydanticField, BaseModel as PydanticBaseModel
-from pydantic._internal._model_construction import ModelMetaclass
 
 from conf_root.agents.BasicAgent import BasicAgent
 
@@ -13,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 def dataclass_to_pydantic(cls: Type, conf_root_instance) -> Type[PydanticBaseModel]:
     """将 dataclass 转换为 Pydantic 模型"""
-    if isinstance(cls, PydanticBaseModel) or isinstance(cls, ModelMetaclass):
+    if isinstance(cls, type) and issubclass(cls, PydanticBaseModel):
         return cls
     
     if not is_dataclass(cls):
@@ -42,10 +41,11 @@ def create_configuration_class(
         __CONF_ROOT__ = conf_root_instance
         __CONF_AGENT__ = None
         __CONF_LOCATION__ = filename
+        __CONF_AUTO_SAVE__ = conf_root_instance.auto_save
 
         @model_validator(mode='wrap')
         @classmethod
-        def check_and_load(cls, param_data, handler):
+        def check_and_load(cls, param_data, handler, info):
             param_data = dict(param_data)
             overrides = cli_overrides
             if callable(overrides):
@@ -59,7 +59,10 @@ def create_configuration_class(
                     param_data = file_data
             param_data.update(overrides)
             obj = handler(param_data)
-            if obj.__CONF_AGENT__:
+            auto_save = cls.__CONF_AUTO_SAVE__
+            if info.context and 'conf_root_auto_save' in info.context:
+                auto_save = info.context['conf_root_auto_save']
+            if obj.__CONF_AGENT__ and auto_save:
                 obj.__CONF_AGENT__.save(obj)
             return obj
 

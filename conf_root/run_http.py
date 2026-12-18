@@ -8,7 +8,11 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
-def extract_classes_from_file(file_path):
+def extract_classes_from_file(file_path, *, trusted=False):
+    if not trusted:
+        raise PermissionError(
+            'Refusing to execute an untrusted configuration file; pass trusted=True explicitly.'
+        )
     from conf_root.ConfRoot import ConfRoot
     
     with open(file_path, "r", encoding="utf-8") as file:
@@ -178,7 +182,11 @@ def make_handler(models: Dict[Type, Type]):
                     else:
                         # 处理普通字段
                         value = data.get(full_name, field_info['default'])
-                        model_data[field_name] = parse_value(field_info, value)
+                        try:
+                            model_data[field_name] = parse_value(field_info, value)
+                        except (ValueError, TypeError):
+                            # 保留原始字符串让 Pydantic 自己去校验
+                            model_data[field_name] = value
                 
                 return model_data
 
@@ -195,9 +203,7 @@ def make_handler(models: Dict[Type, Type]):
                         # 创建并验证模型实例
                         instance = model(**model_data)
                         
-                        # 保存配置
                         agent = model.__CONF_AGENT__
-                        agent.save(instance)
                         
                         # 返回成功消息
                         conf_location = model.__CONF_LOCATION__
@@ -214,7 +220,8 @@ def make_handler(models: Dict[Type, Type]):
                             field_name = '.'.join(str(loc) for loc in error['loc'])
                             errors[field_name] = error['msg']
                         
-                        response = self.render_form(name, model(**model_data), fields, action_url, errors=errors)
+                        invalid_instance = model.model_construct(**model_data)
+                        response = self.render_form(name, invalid_instance, fields, action_url, errors=errors)
                     
                     self.send_response(200)
                     self.send_header('Content-type', 'text/html')
@@ -228,7 +235,9 @@ def make_handler(models: Dict[Type, Type]):
     return RequestHandler
 
 
-def run_http(models, host='127.0.0.1', port=8080):
+def run_http(models, host='127.0.0.1', port=8080, *, allow_remote=False):
+    if not allow_remote and host not in {'127.0.0.1', 'localhost', '::1'}:
+        raise ValueError('Refusing to bind the configuration web server to a non-loopback host.')
     server_address = (host, port)
     handler_class = make_handler(models)
     httpd = HTTPServer(server_address, handler_class)

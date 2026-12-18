@@ -43,7 +43,7 @@ class TestExtractClass(unittest.TestCase):
         remove_files('Class2.yml')
 
     def test_extract_class(self):
-        classes = extract_classes_from_file(__file__)
+        classes = extract_classes_from_file(__file__, trusted=True)
         # 注意：对于定义在类或函数中的配置类，无法import出来。
         self.assertEqual(len(classes), 2)
         classes.sort(key=lambda x: x.__name__)

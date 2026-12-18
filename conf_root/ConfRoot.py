@@ -15,9 +15,11 @@ logger = logging.getLogger(__name__)
 
 class ConfRoot:
     def __init__(self, agent_class: Optional[Type[BasicAgent]] = YamlAgent,
-                 priority: Literal['file', 'param'] = 'file'):
+                 priority: Literal['file', 'param'] = 'file',
+                 auto_save: bool = True):
         self.agent_class = agent_class
         self.priority = priority
+        self.auto_save = auto_save
 
     def config(self, *args, **kwargs):
         return create_config_decorator(self)(*args, **kwargs)
@@ -56,8 +58,10 @@ class ConfRoot:
         return HandleSkip
 
     @staticmethod
-    def serve(classes, host='127.0.0.1', port=8080):
-        run_http({cls: cls for cls in classes}, host=host, port=port)
+    def serve(classes, host='127.0.0.1', port=8080, *, trusted=False, allow_remote=False):
+        if not trusted:
+            raise PermissionError('Web configuration requires trusted=True because it executes the source file.')
+        run_http({cls: cls for cls in classes}, host=host, port=port, allow_remote=allow_remote)
 
 
 def main():
@@ -66,14 +70,19 @@ def main():
     parser.add_argument('filename', help="提取配置类的Python文件名")
     parser.add_argument('--host', '-H', default='127.0.0.1', help='服务器的host')
     parser.add_argument('--port', '-P', default=8080, help='服务器的port')
+    parser.add_argument('--trusted', action='store_true',
+                        help='明确确认执行配置文件中的顶层代码')
+    parser.add_argument('--allow-remote', action='store_true',
+                        help='允许绑定到非本地地址')
     args = parser.parse_args()
 
-    classes = extract_classes_from_file(args.filename)
+    classes = extract_classes_from_file(args.filename, trusted=args.trusted)
     if len(classes) == 0:
         print(f"No classes found in {args.filename}.")
         return
     print(f"Configuration classes defined in {args.filename}: {classes}")
-    ConfRoot.serve(classes, args.host, args.port)
+    ConfRoot.serve(classes, args.host, args.port,
+                   trusted=args.trusted, allow_remote=args.allow_remote)
 
 
 if __name__ == "__main__":
