@@ -1,5 +1,7 @@
 import logging
 import os.path
+import os
+import tempfile
 from ruamel.yaml import YAML
 
 from conf_root.agents.BasicAgent import BasicAgent
@@ -32,8 +34,16 @@ class YamlAgent(BasicAgent):
         location = instance.__CONF_LOCATION__
         # 将dict转换为YAML并写入文件
         data = self.model_dump(instance)
-        with open(location, "w") as file:
-            self.get_yaml().dump(data, file)
+        directory = os.path.dirname(os.path.abspath(location))
+        fd, temporary = tempfile.mkstemp(dir=directory, prefix='.conf-root-', suffix='.tmp')
+        os.close(fd)
+        try:
+            with open(temporary, "w", encoding="utf-8") as file:
+                self.get_yaml().dump(data, file)
+            os.replace(temporary, location)
+        finally:
+            if os.path.exists(temporary):
+                os.remove(temporary)
 
 
 class SingleFileYamlAgent(YamlAgent):
@@ -67,5 +77,13 @@ class SingleFileYamlAgent(YamlAgent):
         total_data[name] = self.model_dump(instance)
 
         location = instance.__CONF_LOCATION__
-        with open(location, 'w') as f:
-            self.get_yaml().dump(total_data, f)
+        directory = os.path.dirname(os.path.abspath(location))
+        fd, temporary = tempfile.mkstemp(dir=directory, prefix='.conf-root-', suffix='.tmp')
+        os.close(fd)
+        try:
+            with open(temporary, 'w', encoding='utf-8') as f:
+                self.get_yaml().dump(total_data, f)
+            os.replace(temporary, location)
+        finally:
+            if os.path.exists(temporary):
+                os.remove(temporary)

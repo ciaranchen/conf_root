@@ -43,6 +43,16 @@ class TestAutoSaveToggle(unittest.TestCase):
         AppConfig()
         self.assertTrue(os.path.exists(AppConfig.__CONF_LOCATION__))
 
+    def test_absolute_path_is_preserved(self):
+        @ConfRoot().config(self.location)
+        @dataclass
+        class AppConfig:
+            name: str = 'default'
+
+        AppConfig(name='absolute')
+        self.assertEqual(AppConfig.__CONF_LOCATION__, self.location)
+        self.assertTrue(os.path.exists(self.location))
+
     def test_context_can_disable_auto_save(self):
         @ConfRoot().config(self.location)
         @dataclass

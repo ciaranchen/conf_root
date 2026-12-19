@@ -10,6 +10,20 @@ from conf_root.agents.BasicAgent import BasicAgent
 logger = logging.getLogger(__name__)
 
 
+def _merge_config(base, override):
+    """递归合并映射；非映射值（包括列表）由 override 整体替换。"""
+    if not isinstance(base, dict) or not isinstance(override, dict):
+        return override
+
+    merged = base.copy()
+    for key, value in override.items():
+        if key in merged and isinstance(merged[key], dict) and isinstance(value, dict):
+            merged[key] = _merge_config(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
 def dataclass_to_pydantic(cls: Type, conf_root_instance) -> Type[PydanticBaseModel]:
     """将 dataclass 转换为 Pydantic 模型"""
     if isinstance(cls, type) and issubclass(cls, PydanticBaseModel):
@@ -53,11 +67,10 @@ def create_configuration_class(
             if cls.__CONF_AGENT__ and cls.__CONF_AGENT__.exist(cls):
                 file_data = cls.__CONF_AGENT__.load(cls)
                 if conf_root_instance.priority == 'file':
-                    param_data.update(file_data)
+                    param_data = _merge_config(param_data, file_data)
                 else:
-                    file_data.update(param_data)
-                    param_data = file_data
-            param_data.update(overrides)
+                    param_data = _merge_config(file_data, param_data)
+            param_data = _merge_config(param_data, overrides)
             obj = handler(param_data)
             auto_save = cls.__CONF_AUTO_SAVE__
             if info.context and 'conf_root_auto_save' in info.context:
@@ -97,8 +110,14 @@ def create_config_decorator(conf_root_instance):
             if separator and target_class == config_name:
                 target = overrides
                 parts = field_path.split('.')
+                if not field_path or any(not part for part in parts):
+                    raise ValueError(f'Invalid configuration override path: {path!r}')
                 for part in parts[:-1]:
+                    if part in target and not isinstance(target[part], dict):
+                        raise ValueError(f'Conflicting configuration override paths at {part!r}')
                     target = target.setdefault(part, {})
+                if isinstance(target.get(parts[-1]), dict):
+                    raise ValueError(f'Conflicting configuration override paths at {parts[-1]!r}')
                 target[parts[-1]] = value
         return overrides
 
