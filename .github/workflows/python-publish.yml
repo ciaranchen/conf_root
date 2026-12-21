@@ -32,7 +32,7 @@ jobs:
         pip install build
     - name: Install project and test dependencies
       run: |
-        pip install -e .
+        pip install -e ".[web]"
         pip install pytest
     - name: Run tests
       run: python -m pytest
