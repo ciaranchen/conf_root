@@ -186,7 +186,7 @@
     </form>
     {% if msg is not none %}
     <div class="success">
-        <strong>Success!</strong><br>
+        <strong>{{ msg.get('message', 'Success!') }}</strong><br>
         Data: {{ msg['data'] }}<br>
         Instance: {{ msg['instance'] }}<br>
         Saved to: {{ msg['location'] }}

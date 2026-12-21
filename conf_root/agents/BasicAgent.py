@@ -2,7 +2,7 @@ import os
 import re
 from abc import abstractmethod
 import logging
-from typing import Callable
+from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +12,10 @@ class BasicAgent:
 
     @staticmethod
     def class_name(cls):
-        return cls.__qualname__.replace('<locals>.', '')
+        configured_name = getattr(cls, '__CONF_CLASS_NAME__', None)
+        if configured_name:
+            return configured_name
+        return f'{cls.__module__}.{cls.__qualname__}'
 
     @classmethod
     def formalize_filename(cls, filename):
@@ -47,20 +50,17 @@ class BasicAgent:
     def model_dump(instance):
         def helper(data):
             if isinstance(data, dict):
-                new_dict = {}
-                for key, value in data.items():
-                    if isinstance(value, type) or isinstance(value, Callable):
-                        continue
-                    new_dict[key] = helper(value)
-                return new_dict
+                return {
+                    key: helper(value)
+                    for key, value in data.items()
+                    if not isinstance(value, type) and not isinstance(value, Callable)
+                }
             elif isinstance(data, list):
-                new_list = []
-                for item in data:
-                    if isinstance(item, type) or isinstance(item, Callable):
-                        new_list.append(None)
-                    else:
-                        new_list.append(helper(item))
-                return new_list
+                return [
+                    helper(item)
+                    for item in data
+                    if not isinstance(item, type) and not isinstance(item, Callable)
+                ]
             else:
                 return data
 

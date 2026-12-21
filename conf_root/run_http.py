@@ -1,5 +1,6 @@
 import os
 import ast
+import json
 import importlib.util
 from typing import Dict, Type, Any, List, get_origin, get_args
 from pydantic import BaseModel, ValidationError
@@ -38,15 +39,13 @@ def get_field_info(field_name: str, field_info: Any) -> Dict[str, Any]:
     field_type = field_info.annotation
     field_default = field_info.default
     
-    # 处理可选类型
-    is_optional = field_info.is_required
-    
-    # 获取字段默认值
-    default_value = None
-    if default_value is None and hasattr(field_info, 'default'):
-        default_value = field_info.default
-    if default_value is None and hasattr(field_default, 'default_factory'):
+    is_required = field_info.is_required()
+    is_optional = type(None) in get_args(field_type)
+    default_value = field_default
+    if hasattr(field_default, 'default_factory') and field_default.default_factory:
         default_value = field_default.default_factory()
+    elif is_required:
+        default_value = None
 
     # 获取类型名称
     type_name = None
@@ -61,7 +60,7 @@ def get_field_info(field_name: str, field_info: Any) -> Dict[str, Any]:
         'annotation': field_type,
         'is_optional': is_optional,
         'default': default_value,
-        'is_required': not is_optional and default_value is None
+        'is_required': is_required
     }
 
 
@@ -149,22 +148,31 @@ def make_handler(models: Dict[Type, Type]):
             self.end_headers()
 
         def do_POST(self):
+            from conf_root.ConfRoot import ConfRoot
+
             content_length = int(self.headers['Content-Length'])
             post_data = self.rfile.read(content_length)
             post_data = urllib.parse.parse_qsl(post_data.decode('utf-8'))
             post_data = dict(post_data)
 
             def parse_value(field_info, value):
-                """根据字段类型解析值"""
-                field_type = field_info['type']
-                if field_type == 'int':
-                    return int(value) if value else None
-                elif field_type == 'float':
-                    return float(value) if value else None
-                elif field_type == 'bool':
-                    return value == 'true' or value == 'on'
-                else:
-                    return value
+                """按字段注解解析表单值。"""
+                annotation = field_info['annotation']
+                origin = get_origin(annotation)
+                args = get_args(annotation)
+                nullable = type(None) in args
+                if origin is not None and nullable:
+                    annotation = next((arg for arg in args if arg is not type(None)), str)
+                    origin = get_origin(annotation)
+                if value == '' and nullable:
+                    return None
+                if annotation is bool:
+                    return value in ('true', 'on', '1')
+                if origin in (list, List) or annotation in (list, dict) or ConfRoot.is_config_class(annotation):
+                    return json.loads(value)
+                if annotation in (int, float, str):
+                    return annotation(value) if value != '' else None
+                return value
 
             def build_model_data(model_type, data, prefix=''):
                 """递归构建模型数据"""
@@ -182,6 +190,8 @@ def make_handler(models: Dict[Type, Type]):
                     else:
                         # 处理普通字段
                         value = data.get(full_name, field_info['default'])
+                        if field_info['type'] == 'bool' and full_name not in data:
+                            value = False
                         try:
                             model_data[field_name] = parse_value(field_info, value)
                         except (ValueError, TypeError):
@@ -203,15 +213,16 @@ def make_handler(models: Dict[Type, Type]):
                         # 创建并验证模型实例
                         instance = model(**model_data)
                         
-                        agent = model.__CONF_AGENT__
+                        agent = getattr(model, '__CONF_AGENT__', None)
                         
                         # 返回成功消息
-                        conf_location = model.__CONF_LOCATION__
+                        conf_location = getattr(model, '__CONF_LOCATION__', '')
                         msg = {
-                            'location': agent.formalize_filename(conf_location),
+                            'location': agent.formalize_filename(conf_location) if agent else conf_location,
                             'data': model_data,
                             'instance': instance
                         }
+                        msg['message'] = 'Configuration saved'
                         response = self.render_form(name, instance, fields, action_url, msg=msg)
                     except ValidationError as e:
                         # 处理验证错误

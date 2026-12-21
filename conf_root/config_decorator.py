@@ -1,6 +1,7 @@
 from dataclasses import is_dataclass, MISSING, dataclass, fields as dataclass_fields
 from typing import Optional, Type
 import logging
+from itertools import count
 
 from pydantic import create_model, model_validator, Field as PydanticField, BaseModel as PydanticBaseModel
 
@@ -8,6 +9,7 @@ from conf_root.agents.BasicAgent import BasicAgent
 
 
 logger = logging.getLogger(__name__)
+_local_class_ids = count(1)
 
 
 def _merge_config(base, override):
@@ -53,6 +55,7 @@ def create_configuration_class(
     """创建配置类"""
     class ConfigurationClass(dynamic_model):
         __CONF_ROOT__ = conf_root_instance
+        __CONF_CLASS_NAME__ = getattr(dynamic_model, '__CONF_CLASS_NAME__', dynamic_model.__name__)
         __CONF_AGENT__ = None
         __CONF_LOCATION__ = filename
         __CONF_AUTO_SAVE__ = conf_root_instance.auto_save
@@ -129,9 +132,13 @@ def create_config_decorator(conf_root_instance):
             from functools import update_wrapper
 
             dynamic_model = dataclass_to_pydantic(cls, conf_root_instance)
+            class_name = BasicAgent.class_name(cls)
+            if '<locals>.' in cls.__qualname__:
+                class_name = f'{class_name}.__conf_{next(_local_class_ids)}'
+            dynamic_model.__CONF_CLASS_NAME__ = class_name
 
             if filename is None:
-                filename = BasicAgent.class_name(cls)
+                filename = cls.__qualname__.replace('<locals>.', '')
             
             config_class = create_configuration_class(
                 dynamic_model, filename, conf_root_instance,

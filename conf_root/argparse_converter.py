@@ -10,21 +10,24 @@ logger = logging.getLogger(__name__)
 
 def get_default(action: argparse.Action):
     """获取 action 的默认值"""
-    if action.default and action.default != argparse.SUPPRESS:
+    if action.default is not argparse.SUPPRESS:
         return action.default
-    if action.const:
+    if action.const is not None:
         return action.const
     return None
 
 
 def get_type(action: argparse.Action):
     """获取 action 的类型"""
-    if action.nargs and action.nargs != '?':
+    if isinstance(action, (argparse._StoreConstAction, argparse._StoreTrueAction,
+                          argparse._StoreFalseAction)):
+        return type(action.const) if action.const is not None else bool
+    if action.nargs not in (None, '?', 0):
         return list
     if action.type is not None:
         return action.type
     default = get_default(action)
-    if default:
+    if default is not None:
         return type(default)
     return str
 
@@ -33,7 +36,6 @@ def create_fields_from_parser(parser: argparse.ArgumentParser, skip_dest: Option
     """从 argparse.ArgumentParser 创建 Pydantic 字段"""
     skip_dest = skip_dest if skip_dest is not None else []
     fields = {}
-    
     for action in parser._actions:
         name = action.dest
         if name in skip_dest:
@@ -50,10 +52,10 @@ def create_fields_from_parser(parser: argparse.ArgumentParser, skip_dest: Option
 
         if isinstance(action, argparse._HelpAction) or isinstance(action, argparse._VersionAction):
             continue
+        elif isinstance(action, argparse._StoreTrueAction) or isinstance(action, argparse._StoreFalseAction):
+            fields[name] = (bool, action.default)
         elif isinstance(action, argparse._StoreAction) or isinstance(action, argparse._StoreConstAction):
             fields[name] = (field_type, PydanticField(default=field_default, description=action.help))
-        elif isinstance(action, argparse._StoreTrueAction) or isinstance(action, argparse._StoreFalseAction):
-            fields[name] = (bool, action.const)
         elif (isinstance(action, argparse._AppendAction) or isinstance(action, argparse._AppendConstAction)
               or isinstance(action, argparse._ExtendAction)):
             fields[name] = (List, PydanticField(default=field_default, description=action.help))

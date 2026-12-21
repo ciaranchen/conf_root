@@ -11,9 +11,11 @@ class JsonAgent(BasicAgent):
     def load(self, cls):
         super().load(cls)
         location = cls.__CONF_LOCATION__
+        if not os.path.exists(location):
+            return {}
         with open(location, encoding='utf-8') as file:
             data = json.load(file)
-        return data
+        return data if data is not None else {}
 
     def save(self, instance):
         super().save(instance)

@@ -59,7 +59,7 @@ class SingleFileYamlAgent(YamlAgent):
         location = cls.__CONF_LOCATION__
         if not os.path.exists(location):
             return {}
-        with open(location, 'r') as f:
+        with open(location, 'r', encoding='utf-8') as f:
             data = self.get_yaml().load(f)
         return data if data is not None else {}
 
@@ -67,8 +67,7 @@ class SingleFileYamlAgent(YamlAgent):
         BasicAgent.load(self, cls)
         res = self._load(cls)
         name = self.class_name(cls)
-        data = res[name]
-        return data
+        return res.get(name, {})
 
     def save(self, instance) -> None:
         BasicAgent.save(self, instance)
